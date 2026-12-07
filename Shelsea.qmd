@@ -1158,179 +1158,127 @@ tidycmprsk::crr(
   bold_labels()
 ```
 
-# Matched outcome comparisons {#sec-matched-outcomes}
+# ICU admission and RRT initiation — requested 2026-12-02 {#sec-matched-outcomes}
 
 ::: {.callout-note appearance="simple"}
-Requested 2026-12-02; variable specifications clarified 2026-12-07.
-:::
+Endpoints requested **2026-12-02** with the propensity-matched manuscript analysis;
+outcome variables specified and table scope revised **2026-12-07**. Both endpoints
+are reported with a p-value and a standardized mean difference.
 
-## Attaching cohort-specific outcome variables
+| Endpoint | Terlipressin | Off-label vasoconstrictor |
+|:---------|:-------------|:--------------------------|
+| ICU admission | `icu_admit` (renamed `icu_admission`) | `icu_admission` |
+| RRT initiated | `rrt_2` | `rrt` |
+:::
 
 ::: {.callout-warning appearance="simple"}
 **Subject IDs are not unique across the two cohorts.** 43 `subjectid` values occur
 in both source datasets (both use alphabetic site prefixes, and `MG…` appears in
-each). Pooling the two sources and de-duplicating with `distinct()` therefore
-assigns one cohort's values to the other cohort's patients: 29 matched
-terlipressin and 1 matched off-label patient sit on a colliding ID. Every outcome
-below is joined **within cohort** instead.
+each). Pooling the two sources and de-duplicating with `distinct()` would assign
+one cohort's values to the other cohort's patients, so both endpoints below are
+joined **within cohort**.
 :::
 
 ```{r}
 #| label: outcome-attach
+#| code-fold: true
+#| code-summary: "Show outcome variable attachment"
 
-# Off-label RRT timing lives in the site-level files, not in the main export.
-# USC did not collect it, so the column is created as NA there.
-site_files <- c("Baylor0913", "Indiana0913", "Jacksonville0913", "Kentukey0913",
-                "MCW0913", "MGH0913", "Michigan0913", "Oschner0913",
-                "Rochester0913", "USC0913", "Yale0913")
-
-rrtday_hrs <- purrr::map_dfr(site_files, function(f) {
-  d <- read_excel(file.path("/Users/to909/Desktop/Andrew", paste0(f, ".xlsx")))
-  if (!"days_admitted_rrt" %in% names(d)) d$days_admitted_rrt <- NA
-  d %>% transmute(subjectid = as.character(study_id),
-                  rrt_day = suppressWarnings(as.numeric(days_admitted_rrt)))
-}) %>%
-  distinct(subjectid, .keep_all = TRUE)
+# Each cohort is joined to its own source frame, never to the pooled frame.
+# `rrt_2` (terlipressin) and `rrt` (off-label) are both complete 0/1 fields in
+# the matched set. `rrt_2` is identical to the native `rrt` field here, so the
+# specified variable and the raw field give the same result.
+src_terli <- terlipressin_numeric %>%
+  transmute(subjectid  = as.character(subjectid),
+            rrt_status = suppressWarnings(as.numeric(rrt_2)))
 
 src_hrs <- hrs %>%
-  transmute(subjectid = as.character(subjectid),
-            rrt_status = suppressWarnings(as.numeric(rrt))) %>%
-  left_join(rrtday_hrs, by = "subjectid")
+  transmute(subjectid  = as.character(subjectid),
+            rrt_status = suppressWarnings(as.numeric(rrt)))
 
-src_terli <- terlipressin_numeric %>%
-  transmute(subjectid   = as.character(subjectid),
-            rrt_status  = suppressWarnings(as.numeric(rrt)),
-            rrt_day     = suppressWarnings(as.numeric(days_to_rrt)),
-            day0_offset = suppressWarnings(as.numeric(days_to_terli_initiation_day0)))
-
-# Join each cohort to its own source, never to the pooled frame.
 outcomes <- bind_rows(
   matched_data %>% mutate(subjectid = as.character(subjectid)) %>%
     filter(group == "terli") %>% left_join(src_terli, by = "subjectid"),
   matched_data %>% mutate(subjectid = as.character(subjectid)) %>%
     filter(group == "hrs") %>% left_join(src_hrs, by = "subjectid")
-) %>%
-  mutate(
-    rrt_status = ifelse(rrt_status == 2, 0, rrt_status),
-    los_n      = suppressWarnings(as.numeric(los)),
-    site       = gsub("-.*", "", subjectid),
-    # Admission-anchored time to RRT; non-recipients censored at discharge,
-    # everything truncated at 90 days.
-    rrt_time   = pmin(ifelse(rrt_status == 1 & !is.na(rrt_day), rrt_day, los_n), 90),
-    rrt_event  = ifelse(rrt_status == 1 & !is.na(rrt_day) & rrt_day <= 90, 1, 0)
+)
+```
+
+```{r}
+#| label: tbl-matched-outcomes
+#| code-fold: true
+#| code-summary: "Show table code"
+
+endpoints <- outcomes %>%
+  transmute(
+    group,
+    `ICU admission` = factor(icu_admission, levels = c(0, 1), labels = c("No", "Yes")),
+    `RRT initiated` = factor(rrt_status,    levels = c(0, 1), labels = c("No", "Yes"))
   )
-```
 
-## ICU admission
+out_mat <- CreateTableOne(
+  vars       = c("ICU admission", "RRT initiated"),
+  strata     = "group",
+  data       = endpoints,
+  factorVars = c("ICU admission", "RRT initiated")
+) %>%
+  print(printToggle = FALSE, smd = TRUE, missing = TRUE, noSpaces = TRUE)
 
-```{r}
-#| label: tbl-icu
-
-CreateTableOne(vars = "icu_admission", strata = "group", data = outcomes,
-               factorVars = "icu_admission") %>%
-  print(printToggle = FALSE, smd = TRUE, missing = TRUE, noSpaces = TRUE) %>%
-  as.data.frame() %>%
-  tibble::rownames_to_column("Variable") %>%
+# Build the Variable column from the row names directly: going through
+# as.data.frame() + rownames_to_column() mangles labels like
+# "ICU admission = Yes (%)".
+data.frame(Variable = rownames(out_mat), out_mat,
+           check.names = FALSE, row.names = NULL) %>%
   rename(`Off-label vasoconstrictor` = hrs, Terlipressin = terli) %>%
   select(-any_of("test")) %>%
   kable(align = c("l", rep("r", 5)),
-        caption = "ICU admission by cohort (matched)") %>%
+        caption = paste("ICU admission and RRT initiation by cohort",
+                        "(matched), with p-value and SMD")) %>%
   kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"),
                 full_width = FALSE)
 ```
 
-## Renal replacement therapy initiation
-
-Both cohorts carry a complete native `rrt` field, so this comparison uses all 380
-matched patients with no missing data.
-
-```{r}
-#| label: tbl-rrt
-
-CreateTableOne(vars = "rrt_status", strata = "group", data = outcomes,
-               factorVars = "rrt_status") %>%
-  print(printToggle = FALSE, smd = TRUE, missing = TRUE, noSpaces = TRUE) %>%
-  as.data.frame() %>%
-  tibble::rownames_to_column("Variable") %>%
-  rename(`Off-label vasoconstrictor` = hrs, Terlipressin = terli) %>%
-  select(-any_of("test")) %>%
-  kable(align = c("l", rep("r", 5)),
-        caption = "RRT initiation by cohort (matched)") %>%
-  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"),
-                full_width = FALSE)
-```
-
-## RRT-free days (time to RRT)
-
-::: {.callout-important appearance="simple"}
-**Anchored at admission, not at treatment day 0.** The suggested day-0 adjustment
-(`days_to_rrt − days_to_terli_initiation_day0`) can only be applied to the
-terlipressin arm: the off-label dataset records `hrs_vasoconstrictor` as a yes/no
-field with **no vasoconstrictor start date**, so `days_admitted_rrt` is anchored at
-admission. Subtracting the offset from terlipressin alone would shift that arm
-earlier by a median of 5 days while leaving the comparator at admission, biasing
-the comparison. Both arms are therefore anchored at admission here.
+::: {.callout-note appearance="simple"}
+**Reading the SMD in this table.** On baseline covariates an |SMD| above 0.10 flags
+residual imbalance. These two rows are *outcomes*, so the SMD is an effect size
+rather than a balance diagnostic — it is reported next to the p-value as requested,
+and the two will always agree in direction.
 :::
 
-Non-recipients are censored at discharge; all times truncated at 90 days. Nine
-off-label RRT recipients have no recorded day and are counted as non-events.
-
-```{r}
-#| label: tbl-rrt-free
-
-outcomes %>%
-  group_by(group) %>%
-  summarise(
-    N = n(),
-    `RRT recipients` = sum(rrt_status == 1, na.rm = TRUE),
-    `Day recorded` = sum(rrt_status == 1 & !is.na(rrt_day)),
-    `Median days to RRT (recipients)` = median(rrt_day[rrt_status == 1], na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  mutate(Cohort = ifelse(group == "hrs", "Off-label vasoconstrictor", "Terlipressin")) %>%
-  select(Cohort, everything(), -group) %>%
-  kable(align = c("l", rep("r", 4)),
-        caption = "Time to RRT from admission, by cohort (matched)") %>%
-  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"),
-                full_width = FALSE)
-```
-
-```{r}
-#| label: fig-rrt-free
-#| fig-cap: "Cumulative incidence of RRT initiation from admission, by cohort."
-
-survfit2(Surv(rrt_time, rrt_event) ~ group, data = outcomes) %>%
-  ggsurvfit(linewidth = 0.9, type = "risk") +
-  add_confidence_interval(alpha = 0.12) +
-  add_pvalue(location = "annotation", caption = "Log-rank {p.value}",
-             x = 4, y = 0.92, hjust = 0, size = 3.6) +
-  scale_x_continuous(breaks = seq(0, 90, 15), limits = c(0, 90), expand = c(0.01, 0)) +
-  scale_y_continuous(limits = c(0, 1), labels = scales::percent) +
-  scale_color_manual(values = c(hrs = col_hrs, terli = col_terli),
-                     labels = c("Off-label vasoconstrictor", "Terlipressin")) +
-  scale_fill_manual(values = c(hrs = col_hrs, terli = col_terli),
-                    labels = c("Off-label vasoconstrictor", "Terlipressin")) +
-  labs(x = "Days from admission", y = "Cumulative incidence of RRT") +
-  theme_classic(base_size = 12) +
-  theme(legend.position = "top", legend.title = element_blank())
-```
-
-## Hospital-free days / 90-day readmission
-
 ::: {.callout-important appearance="simple"}
-**Blocked — the terlipressin variable does not exist in any available dataset.**
-The off-label side is ready: `readmissions` is recorded for 167 of 190 matched
-patients. The specified terlipressin counterpart `efu_90_readmit` is **not present
-in either master export** — neither `final_master_0508.xlsx` (1,696 columns, the
-file this report reads) nor `final_master_01282026.xlsx` (1,698 columns, the one
-`CLAUDE.md` designates). Neither contains any column matching `efu`, `readmit`, or
-a 90-day readmission concept. It presumably lives in a separate extended
-follow-up (EFU) REDCap export that this project does not have.
-
-The CSF sensitivity analysis is ready to run once the variable arrives: 19 matched
-terlipressin patients are from CSF, identifiable from the `subjectid` prefix,
-matching the count in the request.
+**ICU admission is partly a pre-treatment variable.** Of the 95 matched
+terlipressin patients admitted to the ICU, all 95 have a recorded ICU date, and
+**33 (35%) entered the ICU before terlipressin was started**. The off-label dataset
+records no ICU date at all, so the comparison cannot be restricted to post-treatment
+admissions symmetrically. This row should be read as *ICU admission at any point
+during the hospitalization*, not as an ICU admission caused by or following
+treatment.
 :::
+
+## Deferred and blocked endpoints
+
+::: {.callout-note appearance="simple"}
+**RRT-free days — deferred 2026-12-07** at the investigator's request. The
+variables are available (`days_to_rrt` for terlipressin, 57/57 recipients;
+`days_admitted_rrt` from the site-level files for the off-label arm, 43/52
+recipients, the 9 gaps all from USC), but the two arms can only be compared on a
+common admission anchor: the off-label dataset has no vasoconstrictor start date.
+Adjusting terlipressin alone to day 0 reverses the direction of the result
+(11 vs 6 days unadjusted, 4 vs 6 adjusted), so it was left out of this update.
+
+**90-day readmission — blocked.** The off-label side is ready: `readmissions` is
+recorded for 167 of 190 matched patients, as a count from 0 to 8. The specified
+terlipressin counterpart `efu_90_readmit` is **not present in either master
+export** — neither `final_master_0508.xlsx` (1,696 columns, the file this report
+reads) nor `final_master_01282026.xlsx` (1,698 columns, the one `CLAUDE.md`
+designates) contains any column matching `efu` or `readmit`. It presumably lives in
+a separate extended follow-up (EFU) REDCap export that this project does not have.
+Once it arrives, note that `readmissions` is a count with no stated window, so both
+the window and the dichotomization need confirming. The CSF sensitivity analysis is
+ready: 19 of the 190 matched terlipressin patients are from CSF, identifiable from
+the `subjectid` prefix, matching the count in the request.
+:::
+
 
 # Supportive care and cohort composition {#sec-sites}
 
