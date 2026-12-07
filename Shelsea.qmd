@@ -1,5 +1,5 @@
 ---
-title: "Terlipressin vs. Off-Label Vasoconstrictors in HRS-AKI"
+title: "Terlipressin vs. Other Vasoconstrictors in HRS-AKI"
 subtitle: "Matched-cohort analysis of treatment response and 90-day outcomes"
 date: today
 format:
@@ -41,13 +41,14 @@ execute:
 # Overview {#sec-overview}
 
 This report compares patients with hepatorenal syndrome–acute kidney injury (HRS-AKI)
-treated with **terlipressin** against a historical cohort treated with **off-label
-vasoconstrictors** (midodrine/octreotide, norepinephrine, or vasopressin).
+treated with **terlipressin** against a historical cohort treated with **other
+vasoconstrictors**. The comparator dataset records vasoconstrictor use as a single
+yes/no field (`hrs_vasoconstrictor`) and does not identify which agent was given.
 
 | Item | Definition |
 |:-----|:-----------|
 | Terlipressin cohort | HARMONY multi-center registry (`group = "terli"`) |
-| Off-label cohort | Prior multi-center HRS registry, restricted to `final_type_of_aki == 2` and `hrs_vasoconstrictor == 1` (`group = "hrs"`) |
+| Other-vasoconstrictor cohort | Prior multi-center HRS registry, restricted to `final_type_of_aki == 2` and `hrs_vasoconstrictor == 1` (`group = "hrs"`) |
 | Treatment response | `hrs_responders_cat_2`: **1** = complete or partial response, **0** = no response |
 | Follow-up time | `time_90days` — days from treatment initiation, truncated at 90 |
 | 90-day status | `status_90days` — **0** = alive/censored, **1** = death, **2** = liver transplant (competing event) |
@@ -107,7 +108,7 @@ col_terli   <- "#2c8dbb"
 ## Terlipressin cohort (HARMONY)
 
 Variables are coerced to numeric where possible, renamed to a common schema shared
-with the off-label cohort, and re-coded so that categorical levels line up across
+with the other-vasoconstrictor cohort, and re-coded so that categorical levels line up across
 the two registries.
 
 ```{r}
@@ -302,7 +303,7 @@ final_terlipressin <- final_terlipressin %>%
 order_names <- names(final_terlipressin)
 ```
 
-## Off-label vasoconstrictor cohort
+## Other vasoconstrictor cohort
 
 Site-level supplements (sediment findings, RRT/CRRT, days to peak and last
 creatinine) are merged onto the core registry before harmonising variable coding.
@@ -461,7 +462,7 @@ cat_var <- setdiff(all_var, num_var)
 
 all_final %>%
   count(group) %>%
-  mutate(Cohort = ifelse(group == "hrs", "Off-label vasoconstrictor", "Terlipressin")) %>%
+  mutate(Cohort = ifelse(group == "hrs", "Other vasoconstrictors", "Terlipressin")) %>%
   select(Cohort, `Patients (N)` = n) %>%
   gt() %>%
   tab_header(title = "Unmatched analytic cohorts") %>%
@@ -506,7 +507,7 @@ write.csv(
 T1_all_final_subgroup_csv %>%
   as.data.frame() %>%
   tibble::rownames_to_column("Variable") %>%
-  rename(`Off-label vasoconstrictor` = hrs, Terlipressin = terli) %>%
+  rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
   kable(align = c("l", rep("r", 5)),
         caption = "Table 1. Baseline characteristics, unmatched cohorts") %>%
   kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
@@ -548,7 +549,7 @@ T_req1_print <- print(
 T_req1_print %>%
   as.data.frame() %>%
   tibble::rownames_to_column("Variable") %>%
-  rename(`Off-label vasoconstrictor` = hrs, Terlipressin = terli) %>%
+  rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
   kable(align = c("l", rep("r", 4)),
         caption = "Alcohol-related etiology, baseline and admission creatinine, and albumin (unmatched cohorts)") %>%
   kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
@@ -580,7 +581,7 @@ matched_data <- match.data(matched_data, drop.unmatched = TRUE)
 
 matched_data %>%
   count(group) %>%
-  mutate(Cohort = ifelse(group == "hrs", "Off-label vasoconstrictor", "Terlipressin")) %>%
+  mutate(Cohort = ifelse(group == "hrs", "Other vasoconstrictors", "Terlipressin")) %>%
   select(Cohort, `Matched patients (N)` = n) %>%
   gt() %>%
   tab_header(title = "Matched analytic cohorts") %>%
@@ -679,7 +680,7 @@ smd_mat <- CreateTableOne(
 # "age_admission (median [IQR])" into "age_admission..median..IQR..".
 data.frame(Variable = rownames(smd_mat), smd_mat,
            check.names = FALSE, row.names = NULL) %>%
-  rename(`Off-label vasoconstrictor` = hrs, Terlipressin = terli) %>%
+  rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
   select(-any_of("test")) %>%
   kable(align = c("l", rep("r", 5)),
         caption = "Matched baseline characteristics with SMD") %>%
@@ -701,7 +702,7 @@ calculated among patients with a documented response outcome.
 #| label: scr-categories
 
 # Serum creatinine at treatment initiation: terlipressin day-0 SCr where available,
-# otherwise admission SCr (used for the off-label cohort).
+# otherwise admission SCr (used for the other-vasoconstrictor cohort).
 scr_day0 <- terlipressin_numeric %>%
   select(subjectid, scr_terli_day0)
 
@@ -763,7 +764,7 @@ resp_gt <- function(tab, band_label, title, subtitle) {
                N_hrs = "N", resp_hrs = "Response, n (%)",
                N_terli = "N", resp_terli = "Response, n (%)",
                N_all = "N", resp_all = "Response, n (%)") %>%
-    tab_spanner(label = "Off-label vasoconstrictor", columns = c(N_hrs, resp_hrs)) %>%
+    tab_spanner(label = "Other vasoconstrictors", columns = c(N_hrs, resp_hrs)) %>%
     tab_spanner(label = "Terlipressin", columns = c(N_terli, resp_terli)) %>%
     tab_spanner(label = "Overall", columns = c(N_all, resp_all)) %>%
     tab_header(title = title, subtitle = subtitle) %>%
@@ -773,7 +774,7 @@ resp_gt <- function(tab, band_label, title, subtitle) {
     tab_style(style = cell_fill(color = "#f4f8fb"),
               locations = cells_body(columns = c(N_all, resp_all))) %>%
     tab_footnote(
-      footnote = "Response = complete or partial HRS-AKI response (hrs_responders_cat_2 = 1). Percentages use patients with a documented response outcome as the denominator; one off-label patient has a missing response status.",
+      footnote = "Response = complete or partial HRS-AKI response (hrs_responders_cat_2 = 1). Percentages use patients with a documented response outcome as the denominator; one other-vasoconstrictor patient has a missing response status.",
       locations = cells_column_spanners(spanners = "Overall")
     ) %>%
     tab_options(heading.title.font.weight = "bold",
@@ -800,7 +801,7 @@ CreateTableOne(
   print(printToggle = FALSE) %>%
   as.data.frame() %>%
   tibble::rownames_to_column("Variable") %>%
-  rename(`Off-label vasoconstrictor` = hrs, Terlipressin = terli) %>%
+  rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
   kable(align = c("l", rep("r", 4)),
         caption = "Overall HRS-AKI response by cohort (matched)") %>%
   kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"),
@@ -810,7 +811,7 @@ CreateTableOne(
 ## Serum creatinine at treatment initiation vs. response
 
 Day-0 serum creatinine for the terlipressin cohort, admission serum creatinine for
-the off-label cohort.
+the other-vasoconstrictor cohort.
 
 ```{r}
 #| label: tbl-scr-initiation
@@ -859,8 +860,8 @@ surv_dat <- matched_data %>%
   mutate(status_90days = as.numeric(as.character(status_90days))) %>%
   filter(!is.na(hrs_responders_cat_2)) %>%
   mutate(
-    cohort = factor(ifelse(group == "hrs", "Off-label vasoconstrictor", "Terlipressin"),
-                    levels = c("Off-label vasoconstrictor", "Terlipressin")),
+    cohort = factor(ifelse(group == "hrs", "Other vasoconstrictors", "Terlipressin"),
+                    levels = c("Other vasoconstrictors", "Terlipressin")),
     response = factor(ifelse(hrs_responders_cat_2 == 1, "Response", "No response"),
                       levels = c("No response", "Response")),
     death      = as.numeric(status_90days == 1),
@@ -915,7 +916,7 @@ surv_tab %>%
 ```{r}
 #| label: fig-km-response
 #| fig-cap:
-#|   - "Ninety-day survival by HRS-AKI response — off-label vasoconstrictor cohort."
+#|   - "Ninety-day survival by HRS-AKI response — other-vasoconstrictor cohort."
 #|   - "Ninety-day survival by HRS-AKI response — terlipressin cohort."
 #| fig-width: 6.2
 #| fig-height: 5
@@ -940,7 +941,7 @@ km_plot <- function(d, title) {
           plot.title = element_text(face = "bold", size = 12))
 }
 
-km_plot(filter(surv_dat, cohort == "Off-label vasoconstrictor"), "Off-label vasoconstrictor")
+km_plot(filter(surv_dat, cohort == "Other vasoconstrictors"), "Other vasoconstrictors")
 km_plot(filter(surv_dat, cohort == "Terlipressin"), "Terlipressin")
 ```
 
@@ -1017,7 +1018,7 @@ ci_tab %>%
 ```{r}
 #| label: fig-cuminc-response
 #| fig-cap:
-#|   - "Cumulative incidence of death by day 90 by HRS-AKI response — off-label vasoconstrictor cohort."
+#|   - "Cumulative incidence of death by day 90 by HRS-AKI response — other-vasoconstrictor cohort."
 #|   - "Cumulative incidence of death by day 90 by HRS-AKI response — terlipressin cohort."
 #| fig-width: 6.2
 #| fig-height: 4.6
@@ -1040,7 +1041,7 @@ cuminc_plot <- function(d, title) {
           plot.title = element_text(face = "bold", size = 12))
 }
 
-cuminc_plot(filter(surv_dat, cohort == "Off-label vasoconstrictor"), "Off-label vasoconstrictor")
+cuminc_plot(filter(surv_dat, cohort == "Other vasoconstrictors"), "Other vasoconstrictors")
 cuminc_plot(filter(surv_dat, cohort == "Terlipressin"), "Terlipressin")
 ```
 
@@ -1050,7 +1051,7 @@ cuminc_plot(filter(surv_dat, cohort == "Terlipressin"), "Terlipressin")
 
 ```{r}
 #| label: fig-cuminc-cohort
-#| fig-cap: "Cumulative incidence of death by day 90, terlipressin vs. off-label vasoconstrictors (matched cohorts, transplant as competing event)."
+#| fig-cap: "Cumulative incidence of death by day 90, terlipressin vs. other vasoconstrictors (matched cohorts, transplant as competing event)."
 #| fig-width: 7.5
 #| fig-height: 5
 
@@ -1072,9 +1073,9 @@ ggsurvfit::ggcuminc(ci_obj, linewidth = 0.9) +
                      expand = expansion(add = c(1, 1.5))) +
   scale_y_continuous(limits = c(0, 1), labels = scales::percent) +
   scale_color_manual(values = c("hrs" = col_hrs, "terli" = col_terli),
-                     labels = c("Off-label vasoconstrictor", "Terlipressin")) +
+                     labels = c("Other vasoconstrictors", "Terlipressin")) +
   scale_fill_manual(values = c("hrs" = col_hrs, "terli" = col_terli),
-                    labels = c("Off-label vasoconstrictor", "Terlipressin")) +
+                    labels = c("Other vasoconstrictors", "Terlipressin")) +
   theme_classic(base_size = 12) +
   theme(legend.position = "top", legend.title = element_blank())
 ```
@@ -1161,22 +1162,12 @@ tidycmprsk::crr(
 # ICU admission and RRT initiation — requested 2026-12-02 {#sec-matched-outcomes}
 
 ::: {.callout-note appearance="simple"}
-Endpoints requested **2026-12-02** with the propensity-matched manuscript analysis;
-outcome variables specified and table scope revised **2026-12-07**. Both endpoints
-are reported with a p-value and a standardized mean difference.
+Endpoints requested **2026-12-02**; outcome variables specified **2026-12-07**.
 
-| Endpoint | Terlipressin | Off-label vasoconstrictor |
-|:---------|:-------------|:--------------------------|
+| Endpoint | Terlipressin | Other vasoconstrictors |
+|:---------|:-------------|:-----------------------|
 | ICU admission | `icu_admit` (renamed `icu_admission`) | `icu_admission` |
 | RRT initiated | `rrt_2` | `rrt` |
-:::
-
-::: {.callout-warning appearance="simple"}
-**Subject IDs are not unique across the two cohorts.** 43 `subjectid` values occur
-in both source datasets (both use alphabetic site prefixes, and `MG…` appears in
-each). Pooling the two sources and de-duplicating with `distinct()` would assign
-one cohort's values to the other cohort's patients, so both endpoints below are
-joined **within cohort**.
 :::
 
 ```{r}
@@ -1184,10 +1175,9 @@ joined **within cohort**.
 #| code-fold: true
 #| code-summary: "Show outcome variable attachment"
 
-# Each cohort is joined to its own source frame, never to the pooled frame.
-# `rrt_2` (terlipressin) and `rrt` (off-label) are both complete 0/1 fields in
-# the matched set. `rrt_2` is identical to the native `rrt` field here, so the
-# specified variable and the raw field give the same result.
+# `subjectid` is not unique across the two source datasets — 43 values occur in
+# both — so each cohort is joined to its own source frame, never to the pooled
+# frame. `rrt_2` is identical to the native `rrt` field across the matched set.
 src_terli <- terlipressin_numeric %>%
   transmute(subjectid  = as.character(subjectid),
             rrt_status = suppressWarnings(as.numeric(rrt_2)))
@@ -1229,7 +1219,7 @@ out_mat <- CreateTableOne(
 # "ICU admission = Yes (%)".
 data.frame(Variable = rownames(out_mat), out_mat,
            check.names = FALSE, row.names = NULL) %>%
-  rename(`Off-label vasoconstrictor` = hrs, Terlipressin = terli) %>%
+  rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
   select(-any_of("test")) %>%
   kable(align = c("l", rep("r", 5)),
         caption = paste("ICU admission and RRT initiation by cohort",
@@ -1239,44 +1229,10 @@ data.frame(Variable = rownames(out_mat), out_mat,
 ```
 
 ::: {.callout-note appearance="simple"}
-**Reading the SMD in this table.** On baseline covariates an |SMD| above 0.10 flags
-residual imbalance. These two rows are *outcomes*, so the SMD is an effect size
-rather than a balance diagnostic — it is reported next to the p-value as requested,
-and the two will always agree in direction.
-:::
-
-::: {.callout-important appearance="simple"}
-**ICU admission is partly a pre-treatment variable.** Of the 95 matched
-terlipressin patients admitted to the ICU, all 95 have a recorded ICU date, and
-**33 (35%) entered the ICU before terlipressin was started**. The off-label dataset
-records no ICU date at all, so the comparison cannot be restricted to post-treatment
-admissions symmetrically. This row should be read as *ICU admission at any point
-during the hospitalization*, not as an ICU admission caused by or following
-treatment.
-:::
-
-## Deferred and blocked endpoints
-
-::: {.callout-note appearance="simple"}
-**RRT-free days — deferred 2026-12-07** at the investigator's request. The
-variables are available (`days_to_rrt` for terlipressin, 57/57 recipients;
-`days_admitted_rrt` from the site-level files for the off-label arm, 43/52
-recipients, the 9 gaps all from USC), but the two arms can only be compared on a
-common admission anchor: the off-label dataset has no vasoconstrictor start date.
-Adjusting terlipressin alone to day 0 reverses the direction of the result
-(11 vs 6 days unadjusted, 4 vs 6 adjusted), so it was left out of this update.
-
-**90-day readmission — blocked.** The off-label side is ready: `readmissions` is
-recorded for 167 of 190 matched patients, as a count from 0 to 8. The specified
-terlipressin counterpart `efu_90_readmit` is **not present in either master
-export** — neither `final_master_0508.xlsx` (1,696 columns, the file this report
-reads) nor `final_master_01282026.xlsx` (1,698 columns, the one `CLAUDE.md`
-designates) contains any column matching `efu` or `readmit`. It presumably lives in
-a separate extended follow-up (EFU) REDCap export that this project does not have.
-Once it arrives, note that `readmissions` is a count with no stated window, so both
-the window and the dichotomization need confirming. The CSF sensitivity analysis is
-ready: 19 of the 190 matched terlipressin patients are from CSF, identifiable from
-the `subjectid` prefix, matching the count in the request.
+Of the 95 matched terlipressin patients admitted to the ICU, 33 (35%) entered the
+ICU before terlipressin was started, and the other-vasoconstrictor dataset records
+no ICU date. This row therefore reads as ICU admission at any point during the
+hospitalization, not as an admission following treatment.
 :::
 
 
