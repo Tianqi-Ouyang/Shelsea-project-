@@ -1159,16 +1159,7 @@ tidycmprsk::crr(
   bold_labels()
 ```
 
-# ICU admission and RRT initiation — requested 2026-12-02 {#sec-matched-outcomes}
-
-::: {.callout-note appearance="simple"}
-Endpoints requested **2026-12-02**; outcome variables specified **2026-12-07**.
-
-| Endpoint | Terlipressin | Other vasoconstrictors |
-|:---------|:-------------|:-----------------------|
-| ICU admission | `icu_admit` (renamed `icu_admission`) | `icu_admission` |
-| RRT initiated | `rrt_2` | `rrt` |
-:::
+# Matched outcome comparisons {#sec-matched-outcomes}
 
 ```{r}
 #| label: outcome-attach
@@ -1178,21 +1169,81 @@ Endpoints requested **2026-12-02**; outcome variables specified **2026-12-07**.
 # `subjectid` is not unique across the two source datasets — 43 values occur in
 # both — so each cohort is joined to its own source frame, never to the pooled
 # frame. `rrt_2` is identical to the native `rrt` field across the matched set.
+
+# Ninety-day readmission for the terlipressin arm comes from the Extended
+# Follow-Up (EFU) REDCap form, collected under the Liver transplant sub-project.
+efu_readmit <- read_excel(paste0("/Users/to909/Desktop/Terlipressin projects/",
+                                 "Liver transplant/data/",
+                                 "LT_EFU_analysis_data_12082026.xlsx")) %>%
+  transmute(subjectid = as.character(subjectid),
+            readmit_n = suppressWarnings(as.numeric(efu_90_readmit)))
+
+# Other-vasoconstrictor RRT timing lives in the site-level files, not in the
+# main export. USC did not collect it, so the column is created as NA there.
+site_files <- c("Baylor0913", "Indiana0913", "Jacksonville0913", "Kentukey0913",
+                "MCW0913", "MGH0913", "Michigan0913", "Oschner0913",
+                "Rochester0913", "USC0913", "Yale0913")
+
+rrtday_hrs <- purrr::map_dfr(site_files, function(f) {
+  d <- read_excel(file.path("/Users/to909/Desktop/Andrew", paste0(f, ".xlsx")))
+  if (!"days_admitted_rrt" %in% names(d)) d$days_admitted_rrt <- NA
+  d %>% transmute(subjectid = as.character(study_id),
+                  rrt_time_admit = suppressWarnings(as.numeric(days_admitted_rrt)))
+}) %>%
+  distinct(subjectid, .keep_all = TRUE)
+
 src_terli <- terlipressin_numeric %>%
-  transmute(subjectid  = as.character(subjectid),
-            rrt_status = suppressWarnings(as.numeric(rrt_2)))
+  transmute(
+    subjectid  = as.character(subjectid),
+    rrt_status = suppressWarnings(as.numeric(rrt_2)),
+    # Requested 2026-12-10: re-anchor time to RRT at terlipressin day 0.
+    Time_to_rrt_adjusted = suppressWarnings(as.numeric(days_to_rrt)) -
+                           suppressWarnings(as.numeric(days_to_terli_initiation_day0)),
+    rrt_time_admit       = suppressWarnings(as.numeric(days_to_rrt))
+  ) %>%
+  left_join(efu_readmit, by = "subjectid")
 
 src_hrs <- hrs %>%
   transmute(subjectid  = as.character(subjectid),
-            rrt_status = suppressWarnings(as.numeric(rrt)))
+            rrt_status = suppressWarnings(as.numeric(rrt)),
+            readmit_n  = suppressWarnings(as.numeric(readmissions))) %>%
+  left_join(rrtday_hrs, by = "subjectid") %>%
+  # The comparator has no vasoconstrictor start date, so its only available
+  # anchor is admission. It is carried into both time columns unchanged.
+  mutate(Time_to_rrt_adjusted = rrt_time_admit)
 
 outcomes <- bind_rows(
   matched_data %>% mutate(subjectid = as.character(subjectid)) %>%
     filter(group == "terli") %>% left_join(src_terli, by = "subjectid"),
   matched_data %>% mutate(subjectid = as.character(subjectid)) %>%
     filter(group == "hrs") %>% left_join(src_hrs, by = "subjectid")
-)
+) %>%
+  mutate(is_csf = gsub("-.*", "", subjectid) == "CSF")
+
+# Shared helper: one CreateTableOne row, labelled, as a plain data frame.
+# Building the Variable column from row names directly avoids the label
+# mangling that as.data.frame() + rownames_to_column() introduces.
+one_row <- function(dat, v, lbl, nonnorm = TRUE) {
+  m <- CreateTableOne(vars = v, strata = "group", data = dat) %>%
+    print(nonnormal = if (nonnorm) v else character(0),
+          printToggle = FALSE, smd = TRUE, missing = TRUE, noSpaces = TRUE)
+  data.frame(Analysis = lbl, Variable = rownames(m), m,
+             check.names = FALSE, row.names = NULL) %>%
+    filter(Variable != "n") %>%
+    select(-any_of("test"))
+}
 ```
+
+## ICU admission and RRT initiation — requested 2026-12-02
+
+::: {.callout-note appearance="simple"}
+Endpoints requested **2026-12-02**; outcome variables specified **2026-12-07**.
+
+| Endpoint | Terlipressin | Other vasoconstrictors |
+|:---------|:-------------|:-----------------------|
+| ICU admission | `icu_admit` (renamed `icu_admission`) | `icu_admission` |
+| RRT initiated | `rrt_2` | `rrt` |
+:::
 
 ```{r}
 #| label: tbl-matched-outcomes
@@ -1214,9 +1265,6 @@ out_mat <- CreateTableOne(
 ) %>%
   print(printToggle = FALSE, smd = TRUE, missing = TRUE, noSpaces = TRUE)
 
-# Build the Variable column from the row names directly: going through
-# as.data.frame() + rownames_to_column() mangles labels like
-# "ICU admission = Yes (%)".
 data.frame(Variable = rownames(out_mat), out_mat,
            check.names = FALSE, row.names = NULL) %>%
   rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
@@ -1233,6 +1281,111 @@ Of the 95 matched terlipressin patients admitted to the ICU, 33 (35%) entered th
 ICU before terlipressin was started, and the other-vasoconstrictor dataset records
 no ICU date. This row therefore reads as ICU admission at any point during the
 hospitalization, not as an admission following treatment.
+:::
+
+## Ninety-day readmission — EFU data merged 2026-12-10
+
+::: {.callout-note appearance="simple"}
+Requested **2026-12-07** as a substitute for hospital-free days; the terlipressin
+variable was located **2026-12-10** in the Extended Follow-Up (EFU) REDCap form
+collected under the Liver transplant sub-project
+(`LT_EFU_analysis_data_12082026.xlsx`, keyed on `subjectid`). All 190 matched
+terlipressin patients are present in that file.
+
+| Endpoint | Terlipressin | Other vasoconstrictors |
+|:---------|:-------------|:-----------------------|
+| 90-day readmissions | `efu_90_readmit` | `readmissions` |
+:::
+
+```{r}
+#| label: tbl-readmit
+#| code-fold: true
+#| code-summary: "Show table code"
+
+bind_rows(
+  one_row(outcomes,                      "readmit_n", "All matched"),
+  one_row(filter(outcomes, !is_csf),     "readmit_n", "Excluding CSF")
+) %>%
+  mutate(Variable = "90-day readmissions, median [IQR]") %>%
+  rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
+  kable(align = c("l", "l", rep("r", 5)),
+        caption = paste("Ninety-day readmissions by cohort (matched),",
+                        "with and without the 19 CSF patients")) %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"),
+                full_width = FALSE)
+```
+
+::: {.callout-important appearance="simple"}
+**The two arms count readmissions over different windows.** The EFU data
+dictionary defines `efu_90_readmit` as the *number of hospital readmissions within
+90 days of terlipressin treatment*. The comparator's `readmissions` carries no
+window in its name, and the other-vasoconstrictor dataset ships without a codebook,
+so its accrual period could not be verified. A difference in window length alone
+would produce a difference in counts, so this comparison should not be read as a
+treatment effect until the comparator definition is confirmed.
+
+**Excluding CSF changes nothing but the denominator.** None of the 19 matched CSF
+patients has a value for `efu_90_readmit` — the site returned the EFU columns
+empty — so they contribute no data to either version. The medians, p-value and SMD
+are identical; only the reported missingness falls, from 22.9% to 18.8%.
+
+**Missingness is not confined to CSF.** A further 45 matched terlipressin patients
+lack the variable, so 126 of 190 contribute to the comparison. The gaps are spread
+across nine sites rather than isolated to one, which makes a
+missing-completely-at-random assumption hard to defend for this endpoint.
+:::
+
+## Time to RRT — requested 2026-12-10
+
+::: {.callout-note appearance="simple"}
+Requested **2026-12-10**, among RRT recipients only.
+
+| Endpoint | Terlipressin | Other vasoconstrictors |
+|:---------|:-------------|:-----------------------|
+| Time to RRT | `Time_to_rrt_adjusted` = `days_to_rrt` − `days_to_terli_initiation_day0` | `days_admitted_rrt` |
+:::
+
+```{r}
+#| label: tbl-rrt-time
+#| code-fold: true
+#| code-summary: "Show table code"
+
+recipients <- filter(outcomes, rrt_status == 1)
+
+bind_rows(
+  one_row(recipients, "Time_to_rrt_adjusted",
+          "As requested: terlipressin from day 0, comparator from admission"),
+  one_row(recipients, "rrt_time_admit",
+          "Symmetric: both arms from admission")
+) %>%
+  mutate(Variable = "Days to RRT, median [IQR]") %>%
+  rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
+  kable(align = c("l", "l", rep("r", 5)),
+        caption = paste("Days to RRT among recipients (matched),",
+                        "under each time origin")) %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"),
+                full_width = FALSE)
+```
+
+::: {.callout-important appearance="simple"}
+**The time origin decides the result.** The requested variable subtracts
+`days_to_terli_initiation_day0` from the terlipressin arm only, because the
+comparator dataset records no vasoconstrictor start date — `days_admitted_rrt` can
+only be anchored at admission. Terlipressin begins a median of 5 days into the
+admission, so removing that interval from one arm and not the other shifts
+terlipressin earlier by roughly that much.
+
+Both rows are shown because the choice is not cosmetic: measured from a common
+admission origin the arms differ sharply (11 vs 6 days, p < 0.001, SMD 0.71), while
+under the requested mixed origin they are nearly identical (4 vs 6 days, p = 0.95,
+SMD 0.03). Only the symmetric row compares like with like; the requested row
+answers "how long after each cohort's recorded start date" with a start date
+available in one arm only. A reviewer will ask which origin was used, so it should
+be stated explicitly in the manuscript.
+
+Nine of the 52 other-vasoconstrictor RRT recipients have no recorded day — all nine
+from USC, whose site file omits the column — against 57 of 57 in the terlipressin
+arm.
 :::
 
 
