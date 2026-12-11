@@ -1172,11 +1172,13 @@ tidycmprsk::crr(
 
 # Ninety-day readmission for the terlipressin arm comes from the Extended
 # Follow-Up (EFU) REDCap form, collected under the Liver transplant sub-project.
-efu_readmit <- read_excel(paste0("/Users/to909/Desktop/Terlipressin projects/",
+# `efu_90_readmit` is renamed to `readmissions` on read, so both arms carry the
+# endpoint under the comparator's native name and the tables report one variable.
+efu_readmissions <- read_excel(paste0("/Users/to909/Desktop/Terlipressin projects/",
                                  "Liver transplant/data/",
                                  "LT_EFU_analysis_data_12082026.xlsx")) %>%
   transmute(subjectid = as.character(subjectid),
-            readmit_n = suppressWarnings(as.numeric(efu_90_readmit)))
+            readmissions = suppressWarnings(as.numeric(efu_90_readmit)))
 
 # Other-vasoconstrictor RRT timing lives in the site-level files, not in the
 # main export. USC did not collect it, so the column is created as NA there.
@@ -1201,12 +1203,14 @@ src_terli <- terlipressin_numeric %>%
                            suppressWarnings(as.numeric(days_to_terli_initiation_day0)),
     rrt_time_admit       = suppressWarnings(as.numeric(days_to_rrt))
   ) %>%
-  left_join(efu_readmit, by = "subjectid")
+  left_join(efu_readmissions, by = "subjectid")
 
 src_hrs <- hrs %>%
-  transmute(subjectid  = as.character(subjectid),
-            rrt_status = suppressWarnings(as.numeric(rrt)),
-            readmit_n  = suppressWarnings(as.numeric(readmissions))) %>%
+  # `readmissions` is this dataset's own field name; the terlipressin arm was
+  # renamed to match it above.
+  transmute(subjectid    = as.character(subjectid),
+            rrt_status   = suppressWarnings(as.numeric(rrt)),
+            readmissions = suppressWarnings(as.numeric(readmissions))) %>%
   left_join(rrtday_hrs, by = "subjectid") %>%
   # The comparator has no vasoconstrictor start date, so its only available
   # anchor is admission. It is carried into both time columns unchanged.
@@ -1220,12 +1224,12 @@ outcomes <- bind_rows(
 ) %>%
   mutate(
     is_csf = gsub("-.*", "", subjectid) == "CSF",
-    # Requested 2026-12-10: treat 90-day readmission as categorical. Both source
-    # fields are counts, so they are dichotomised to any-vs-none and also shown
-    # as a level distribution.
-    readmit_any = factor(ifelse(readmit_n > 0, "Yes", "No"), levels = c("No", "Yes")),
-    readmit_cat = factor(ifelse(is.na(readmit_n), NA,
-                         ifelse(readmit_n >= 3, "3+", as.character(readmit_n))),
+    # Requested 2026-12-10: treat 90-day readmission as categorical.
+    # `readmissions` is a count in both arms, so it is dichotomised to
+    # any-vs-none and also shown as a level distribution.
+    readmissions_any = factor(ifelse(readmissions > 0, "Yes", "No"), levels = c("No", "Yes")),
+    readmissions_cat = factor(ifelse(is.na(readmissions), NA,
+                         ifelse(readmissions >= 3, "3+", as.character(readmissions))),
                          levels = c("0", "1", "2", "3+"))
   )
 
@@ -1303,13 +1307,16 @@ collected under the Liver transplant sub-project
 (`LT_EFU_analysis_data_12082026.xlsx`, keyed on `subjectid`). All 190 matched
 terlipressin patients are present in that file.
 
-| Endpoint | Terlipressin | Other vasoconstrictors |
+|  | Terlipressin | Other vasoconstrictors |
 |:---------|:-------------|:-----------------------|
-| Any 90-day readmission | `efu_90_readmit` > 0 | `readmissions` > 0 |
+| Source field | `efu_90_readmit` | `readmissions` |
+| Analysis variable | `readmissions` | `readmissions` |
 
-Both source fields are recorded as counts. Treated as categorical per the
-specification of **2026-12-10**: dichotomised to any-vs-none, with the full level
-distribution reported beneath.
+The terlipressin field is renamed to `readmissions` on read, so both arms are
+reported under the comparator's own variable name. `readmissions` is a count in
+both arms; treated as categorical per the specification of **2026-12-10**, it is
+dichotomised to any-vs-none (`readmissions` > 0) with the full level distribution
+reported beneath.
 :::
 
 ```{r}
@@ -1318,10 +1325,10 @@ distribution reported beneath.
 #| code-summary: "Show table code"
 
 bind_rows(
-  one_row(outcomes,                  "readmit_any", "All matched",   fct = TRUE),
-  one_row(filter(outcomes, !is_csf), "readmit_any", "Excluding CSF", fct = TRUE)
+  one_row(outcomes,                  "readmissions_any", "All matched",   fct = TRUE),
+  one_row(filter(outcomes, !is_csf), "readmissions_any", "Excluding CSF", fct = TRUE)
 ) %>%
-  mutate(Variable = "Any 90-day readmission, n (%)") %>%
+  mutate(Variable = "readmissions > 0, n (%)") %>%
   rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
   kable(align = c("l", "l", rep("r", 5)),
         caption = paste("Any ninety-day readmission by cohort (matched),",
@@ -1337,9 +1344,9 @@ The level distribution shows where the difference sits.
 #| code-fold: true
 #| code-summary: "Show table code"
 
-one_row(outcomes, "readmit_cat", "All matched", fct = TRUE, all_levels = TRUE) %>%
-  mutate(Variable = ifelse(Variable == "readmit_cat (%)",
-                           "Readmissions, n (%)", "")) %>%
+one_row(outcomes, "readmissions_cat", "All matched", fct = TRUE, all_levels = TRUE) %>%
+  mutate(Variable = ifelse(Variable == "readmissions_cat (%)",
+                           "readmissions, n (%)", "")) %>%
   rename(`Other vasoconstrictors` = hrs, Terlipressin = terli, Level = level) %>%
   select(Variable, Level, everything(), -Analysis) %>%
   kable(align = c("l", "l", rep("r", 5)),
@@ -1349,13 +1356,14 @@ one_row(outcomes, "readmit_cat", "All matched", fct = TRUE, all_levels = TRUE) %
 ```
 
 ::: {.callout-important appearance="simple"}
-**The two arms count readmissions over different windows.** The EFU data
-dictionary defines `efu_90_readmit` as the *number of hospital readmissions within
-90 days of terlipressin treatment*. The comparator's `readmissions` carries no
-window in its name, and the other-vasoconstrictor dataset ships without a codebook,
-so its accrual period could not be verified. A difference in window length alone
-would produce a difference in counts, so this comparison should not be read as a
-treatment effect until the comparator definition is confirmed.
+**The two fields are treated as one endpoint.** The EFU data dictionary defines
+`efu_90_readmit` as the *number of hospital readmissions within 90 days of
+terlipressin treatment*. The comparator's `readmissions` carries no window in its
+name and the other-vasoconstrictor dataset ships without a codebook, so its
+accrual period could not be verified from documentation; the two fields are taken
+to measure the same quantity on investigator confirmation (**2026-12-11**). That
+is why the terlipressin field is renamed to `readmissions` on read and the tables
+report a single variable rather than two side by side.
 
 **Excluding CSF changes nothing but the denominator.** None of the 19 matched CSF
 patients has a value for `efu_90_readmit` — the site returned the EFU columns
