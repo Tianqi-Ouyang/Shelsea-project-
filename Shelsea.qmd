@@ -1218,15 +1218,26 @@ outcomes <- bind_rows(
   matched_data %>% mutate(subjectid = as.character(subjectid)) %>%
     filter(group == "hrs") %>% left_join(src_hrs, by = "subjectid")
 ) %>%
-  mutate(is_csf = gsub("-.*", "", subjectid) == "CSF")
+  mutate(
+    is_csf = gsub("-.*", "", subjectid) == "CSF",
+    # Requested 2026-12-10: treat 90-day readmission as categorical. Both source
+    # fields are counts, so they are dichotomised to any-vs-none and also shown
+    # as a level distribution.
+    readmit_any = factor(ifelse(readmit_n > 0, "Yes", "No"), levels = c("No", "Yes")),
+    readmit_cat = factor(ifelse(is.na(readmit_n), NA,
+                         ifelse(readmit_n >= 3, "3+", as.character(readmit_n))),
+                         levels = c("0", "1", "2", "3+"))
+  )
 
 # Shared helper: one CreateTableOne row, labelled, as a plain data frame.
 # Building the Variable column from row names directly avoids the label
 # mangling that as.data.frame() + rownames_to_column() introduces.
-one_row <- function(dat, v, lbl, nonnorm = TRUE) {
-  m <- CreateTableOne(vars = v, strata = "group", data = dat) %>%
-    print(nonnormal = if (nonnorm) v else character(0),
-          printToggle = FALSE, smd = TRUE, missing = TRUE, noSpaces = TRUE)
+one_row <- function(dat, v, lbl, nonnorm = TRUE, fct = FALSE, all_levels = FALSE) {
+  m <- CreateTableOne(vars = v, strata = "group", data = dat,
+                      factorVars = if (fct) v else NULL) %>%
+    print(nonnormal = if (nonnorm && !fct) v else character(0),
+          printToggle = FALSE, smd = TRUE, missing = TRUE, noSpaces = TRUE,
+          showAllLevels = all_levels)
   data.frame(Analysis = lbl, Variable = rownames(m), m,
              check.names = FALSE, row.names = NULL) %>%
     filter(Variable != "n") %>%
@@ -1294,7 +1305,11 @@ terlipressin patients are present in that file.
 
 | Endpoint | Terlipressin | Other vasoconstrictors |
 |:---------|:-------------|:-----------------------|
-| 90-day readmissions | `efu_90_readmit` | `readmissions` |
+| Any 90-day readmission | `efu_90_readmit` > 0 | `readmissions` > 0 |
+
+Both source fields are recorded as counts. Treated as categorical per the
+specification of **2026-12-10**: dichotomised to any-vs-none, with the full level
+distribution reported beneath.
 :::
 
 ```{r}
@@ -1303,14 +1318,32 @@ terlipressin patients are present in that file.
 #| code-summary: "Show table code"
 
 bind_rows(
-  one_row(outcomes,                      "readmit_n", "All matched"),
-  one_row(filter(outcomes, !is_csf),     "readmit_n", "Excluding CSF")
+  one_row(outcomes,                  "readmit_any", "All matched",   fct = TRUE),
+  one_row(filter(outcomes, !is_csf), "readmit_any", "Excluding CSF", fct = TRUE)
 ) %>%
-  mutate(Variable = "90-day readmissions, median [IQR]") %>%
+  mutate(Variable = "Any 90-day readmission, n (%)") %>%
   rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
   kable(align = c("l", "l", rep("r", 5)),
-        caption = paste("Ninety-day readmissions by cohort (matched),",
+        caption = paste("Any ninety-day readmission by cohort (matched),",
                         "with and without the 19 CSF patients")) %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"),
+                full_width = FALSE)
+```
+
+The level distribution shows where the difference sits.
+
+```{r}
+#| label: tbl-readmit-levels
+#| code-fold: true
+#| code-summary: "Show table code"
+
+one_row(outcomes, "readmit_cat", "All matched", fct = TRUE, all_levels = TRUE) %>%
+  mutate(Variable = ifelse(Variable == "readmit_cat (%)",
+                           "Readmissions, n (%)", "")) %>%
+  rename(`Other vasoconstrictors` = hrs, Terlipressin = terli, Level = level) %>%
+  select(Variable, Level, everything(), -Analysis) %>%
+  kable(align = c("l", "l", rep("r", 5)),
+        caption = "Number of ninety-day readmissions by cohort (matched)") %>%
   kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"),
                 full_width = FALSE)
 ```
@@ -1326,8 +1359,8 @@ treatment effect until the comparator definition is confirmed.
 
 **Excluding CSF changes nothing but the denominator.** None of the 19 matched CSF
 patients has a value for `efu_90_readmit` — the site returned the EFU columns
-empty — so they contribute no data to either version. The medians, p-value and SMD
-are identical; only the reported missingness falls, from 22.9% to 18.8%.
+empty — so they contribute no data to either version. The proportions, p-value and
+SMD are identical; only the reported missingness falls, from 22.9% to 18.8%.
 
 **Missingness is not confined to CSF.** A further 45 matched terlipressin patients
 lack the variable, so 126 of 190 contribute to the comparison. The gaps are spread
