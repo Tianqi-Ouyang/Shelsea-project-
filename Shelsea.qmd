@@ -1375,6 +1375,22 @@ SMD are identical; only the reported missingness falls, from 22.9% to 18.8%.
 lack the variable, so 126 of 190 contribute to the comparison. The gaps are spread
 across nine sites rather than isolated to one, which makes a
 missing-completely-at-random assumption hard to defend for this endpoint.
+
+**The comparator's gaps are site-driven as well.** `readmissions` is recorded for
+`r sum(!is.na(outcomes$readmissions[outcomes$group == "hrs"]))` of the 190 matched
+other-vasoconstrictor patients. One of the eleven other-vasoconstrictor site
+collection files does not carry the field at all, and three more hold it for only
+part of their patients, so this arm's missingness is structural rather than random
+in the same way CSF is for the terlipressin arm. The two arms are therefore
+incomplete for unrelated reasons, and neither gap is informative about the other.
+
+**The `Missing` column pools the arms.** It reports
+`r round(100 * sum(is.na(outcomes$readmissions)) / nrow(outcomes), 1)`% across all
+380 matched patients, which sits between the two arms rather than describing
+either: the terlipressin arm is missing
+`r round(100 * mean(is.na(outcomes$readmissions[outcomes$group == "terli"])), 1)`%
+and the comparator
+`r round(100 * mean(is.na(outcomes$readmissions[outcomes$group == "hrs"])), 1)`%.
 :::
 
 ## Time to RRT — requested 2026-12-10
