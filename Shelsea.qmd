@@ -1222,16 +1222,7 @@ outcomes <- bind_rows(
   matched_data %>% mutate(subjectid = as.character(subjectid)) %>%
     filter(group == "hrs") %>% left_join(src_hrs, by = "subjectid")
 ) %>%
-  mutate(
-    is_csf = gsub("-.*", "", subjectid) == "CSF",
-    # Requested 2026-12-10: treat 90-day readmission as categorical.
-    # `readmissions` is a count in both arms, so it is dichotomised to
-    # any-vs-none and also shown as a level distribution.
-    readmissions_any = factor(ifelse(readmissions > 0, "Yes", "No"), levels = c("No", "Yes")),
-    readmissions_cat = factor(ifelse(is.na(readmissions), NA,
-                         ifelse(readmissions >= 3, "3+", as.character(readmissions))),
-                         levels = c("0", "1", "2", "3+"))
-  )
+  mutate(is_csf = gsub("-.*", "", subjectid) == "CSF")
 
 # Shared helper: one CreateTableOne row, labelled, as a plain data frame.
 # Building the Variable column from row names directly avoids the label
@@ -1324,9 +1315,15 @@ reported beneath.
 #| code-fold: true
 #| code-summary: "Show table code"
 
+# Requested 2026-12-10: report as categorical. `readmissions` is a count in both
+# arms, so it is dichotomised here rather than stored as an extra column.
+any_rd <- outcomes %>%
+  mutate(readmissions = factor(ifelse(readmissions > 0, "Yes", "No"),
+                               levels = c("No", "Yes")))
+
 bind_rows(
-  one_row(outcomes,                  "readmissions_any", "All matched",   fct = TRUE),
-  one_row(filter(outcomes, !is_csf), "readmissions_any", "Excluding CSF", fct = TRUE)
+  one_row(any_rd,                  "readmissions", "All matched",   fct = TRUE),
+  one_row(filter(any_rd, !is_csf), "readmissions", "Excluding CSF", fct = TRUE)
 ) %>%
   mutate(Variable = "readmissions > 0, n (%)") %>%
   rename(`Other vasoconstrictors` = hrs, Terlipressin = terli) %>%
@@ -1344,8 +1341,12 @@ The level distribution shows where the difference sits.
 #| code-fold: true
 #| code-summary: "Show table code"
 
-one_row(outcomes, "readmissions_cat", "All matched", fct = TRUE, all_levels = TRUE) %>%
-  mutate(Variable = ifelse(Variable == "readmissions_cat (%)",
+outcomes %>%
+  mutate(readmissions = factor(ifelse(is.na(readmissions), NA,
+                               ifelse(readmissions >= 3, "3+", as.character(readmissions))),
+                               levels = c("0", "1", "2", "3+"))) %>%
+  one_row("readmissions", "All matched", fct = TRUE, all_levels = TRUE) %>%
+  mutate(Variable = ifelse(Variable == "readmissions (%)",
                            "readmissions, n (%)", "")) %>%
   rename(`Other vasoconstrictors` = hrs, Terlipressin = terli, Level = level) %>%
   select(Variable, Level, everything(), -Analysis) %>%
